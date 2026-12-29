@@ -15,6 +15,10 @@
   <a href="https://wiredframe.github.io/paper-comic-reader-landingpage/">Landing page</a>
 </p>
 
+<p align="center">
+  <img src="docs/appstore/mac/en/1-hero.jpg" width="820" alt="The library: a grid of covers with the details of the selected comic beside it">
+</p>
+
 ---
 
 One window: the library, which turns into the reader when you open a comic and back again when
@@ -30,6 +34,11 @@ coloured areas keep their tooth. It runs as a Metal Core Image kernel, off the m
 
 Four parameters (show-through, grain, warmth, black lift) and presets for **Cream paper**,
 **Newsprint**, **Manga** and **E-Ink**, previewed live in Settings.
+
+<p align="center">
+  <img src="docs/appstore/mac/en/2-reader.jpg" width="49%" alt="The reader showing two pages side by side with the paper effect">
+  <img src="docs/appstore/mac/en/3-paper.jpg" width="49%" alt="The paper effect settings with presets, four sliders and a live preview">
+</p>
 
 ## Library
 
