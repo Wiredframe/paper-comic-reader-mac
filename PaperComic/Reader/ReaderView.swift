@@ -16,6 +16,8 @@ struct ReaderView: View {
 	@State private var showsPageBar = false
 	@State private var showsPageGrid = false
 	@State private var showsInfo = false
+	/// The bookmark a new story is being named for.
+	@State private var namingStory: Bookmark?
 
 	private var settings: ReaderSettings { model.reader }
 
@@ -55,6 +57,7 @@ struct ReaderView: View {
 			}
 			.frame(minWidth: 640, minHeight: 520)
 		}
+		.storyNamePrompt(for: $namingStory)
 		.focusedSceneValue(\.readerSession, session)
 	}
 
@@ -210,7 +213,8 @@ struct ReaderView: View {
 	}
 
 	/// One page on screen: a button. Two: a menu with a bookmark for each, in the order they
-	/// are shown, so the right page can be marked as well as the left.
+	/// are shown, so the right page can be marked as well as the left. A bookmarked page also gets
+	/// a menu to say which story it belongs to; with one page that menu sits behind the button.
 	@ViewBuilder
 	private var bookmarkControl: some View {
 		let pages = session.visiblePages
@@ -223,11 +227,23 @@ struct ReaderView: View {
 										 set: { _ in session.toggleBookmark(page: page) })) {
 						Text(index == 0 ? "Left Page (\(page + 1))" : "Right Page (\(page + 1))")
 					}
+					if let mark = session.bookmark(at: page) {
+						StoryMenu(bookmark: mark, onNewStory: { namingStory = mark })
+					}
 				}
 			} label: {
 				Label("Bookmark", systemImage: icon)
 			}
 			.help("Bookmark a page")
+		} else if let mark = pages.first.flatMap(session.bookmark(at:)) {
+			Menu {
+				StoryMenu(bookmark: mark, onNewStory: { namingStory = mark })
+			} label: {
+				Label("Bookmark", systemImage: icon)
+			} primaryAction: {
+				session.toggleBookmark()
+			}
+			.help("Bookmark this page")
 		} else {
 			Button { session.toggleBookmark() } label: {
 				Label("Bookmark", systemImage: icon)

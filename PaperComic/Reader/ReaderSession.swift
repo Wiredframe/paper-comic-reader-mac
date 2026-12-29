@@ -289,8 +289,10 @@ final class ReaderSession {
 		book.bookmarks.contains { visiblePages.contains($0.pageIndex) }
 	}
 
-	func isBookmarked(_ page: Int) -> Bool {
-		book.bookmarks.contains { $0.pageIndex == page }
+	func isBookmarked(_ page: Int) -> Bool { bookmark(at: page) != nil }
+
+	func bookmark(at page: Int) -> Bookmark? {
+		book.bookmarks.first { $0.pageIndex == page }
 	}
 
 	/// The menu command and keyboard shortcut: the page the reader is at, or, when a bookmark is

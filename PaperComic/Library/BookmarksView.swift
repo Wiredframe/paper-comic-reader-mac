@@ -17,6 +17,8 @@ struct BookmarksView: View {
 
 	@Environment(AppModel.self) private var model
 	@Query(sort: \Bookmark.dateAdded, order: .reverse) private var bookmarks: [Bookmark]
+	/// The bookmark a new story is being named for.
+	@State private var namingStory: Bookmark?
 	@State private var columns = 1
 	@FocusState private var focused: Bool
 
@@ -65,6 +67,7 @@ struct BookmarksView: View {
 			.onAppear { columns = columnCount(forWidth: geometry.size.width) }
 			.onChange(of: geometry.size.width) { _, width in columns = columnCount(forWidth: width) }
 		}
+		.storyNamePrompt(for: $namingStory)
 		.focusable()
 		.focusEffectDisabled()
 		.focused($focused)
@@ -85,6 +88,8 @@ struct BookmarksView: View {
 		if let book = mark.book {
 			Button("Open in New Tab") { model.openInNewTab(book.id) }
 		}
+		Divider()
+		StoryMenu(bookmark: mark, onNewStory: { namingStory = mark })
 		Divider()
 		Button("Remove Bookmark", role: .destructive) {
 			if selection == mark.id { selection = nil }
