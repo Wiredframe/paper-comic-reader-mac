@@ -14,6 +14,8 @@ struct RootView: View {
 	@Environment(AppModel.self) private var model
 	@Environment(\.openWindow) private var openWindow
 	@State private var session: ReaderSession?
+	/// The series open in the library (see LibraryView).
+	@State private var openSeries: String?
 	@State private var didStart = false
 	@State private var window: NSWindow?
 	@Environment(\.openSettings) private var openSettings
@@ -24,7 +26,7 @@ struct RootView: View {
 				ReaderView(session: session, onLeave: leaveReader)
 					.id(ObjectIdentifier(session))
 			} else {
-				LibraryView(onOpen: open)
+				LibraryView(openSeries: $openSeries, onOpen: open)
 			}
 		}
 		.frame(minWidth: 640, minHeight: 480)
@@ -99,6 +101,8 @@ struct RootView: View {
 				openSettings()
 			}
 		}
+		// Development only: `-debugOpenSeries <key>` opens a series page (with Group by Series on).
+		openSeries = UserDefaults.standard.string(forKey: "debugOpenSeries")
 		// Development only: `-debugOpenComic <uuid>` opens a comic at launch, so the reader can
 		// be checked from a script without clicking.
 		if let id = UserDefaults.standard.string(forKey: "debugOpenComic").flatMap(UUID.init),

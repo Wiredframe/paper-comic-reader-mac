@@ -41,7 +41,11 @@ being copied.
 
 - Cover grid with search, filters, sort orders and a details inspector with credits and the story
   index anthology issues carry
-- Bookmarks, with every bookmarked page in the library at a glance
+- Group by Series (in the filter menu, off by default) stacks the comics of a series. The series is
+  the one in `ComicInfo.xml`, else the file name's ("Asterix 05"), else the subfolder of the library
+  folder
+- Bookmarks, with every bookmarked page in the library at a glance, each assignable to a story of
+  its comic
 - Comics can also be imported straight in, from the Finder or with File › Import Comics
 
 ### Moving a library between Mac, iPhone and iPad

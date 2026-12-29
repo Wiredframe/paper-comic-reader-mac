@@ -64,6 +64,9 @@ enum LibraryMetrics {
 }
 
 struct LibraryView: View {
+	/// The key of the open series (see `SeriesStack.key`). Kept by the window, so leaving the reader
+	/// comes back to it.
+	@Binding var openSeries: String?
 	let onOpen: (ComicBook, Int?) -> Void
 
 	@Environment(AppModel.self) private var model
@@ -73,6 +76,8 @@ struct LibraryView: View {
 	@AppStorage("library.filter") private var filter = LibraryFilter.all
 	@AppStorage("library.sort") private var sort = LibrarySort.dateAdded
 	@AppStorage("library.sortAscending") private var ascending = false
+	/// Stacks the comics of a series. Off by default, as on iOS.
+	@AppStorage("library.groupBySeries") private var groupBySeries = false
 	@AppStorage("library.columnWidth") private var columnWidth = 170.0
 	@AppStorage("library.showsDetails") private var showsDetails = true
 
@@ -88,10 +93,10 @@ struct LibraryView: View {
 
 	var body: some View {
 		// Filtered and sorted once per update, for the grid and the subtitle alike.
-		let visible = visibleBooks
+		let shelf = makeShelf()
 		VStack(spacing: 0) {
 			switch scope {
-			case .recents, .comics: comics(visible)
+			case .recents, .comics: comics(shelf)
 			case .bookmarks: BookmarksView(search: search, selection: $bookmarkSelection, onOpen: onOpen)
 			}
 			if model.job != nil || model.downloads.hasTickets || model.skippedCount > 0 {
@@ -100,15 +105,24 @@ struct LibraryView: View {
 			}
 		}
 		.searchable(text: $search, placement: .toolbar, prompt: scope == .bookmarks ? "Search Bookmarks" : "Search Comics")
-		.toolbar { toolbar }
-		.navigationTitle("Library")
-		.navigationSubtitle(String(localized: "\(visible.count) comics"))
+		.toolbar { toolbar(series: shelf.series) }
+		.navigationTitle(shelf.series.map { Text(verbatim: $0.name) } ?? Text("Library"))
+		.navigationSubtitle(String(localized: "\(shelf.comicCount) comics"))
+		// The last comic of the open series was removed, or a filter dropped it.
+		.onChange(of: shelf.isSeriesGone, initial: true) { _, isGone in
+			if isGone { openSeries = nil }
+		}
+		.onChange(of: groupBySeries) { openSeries = nil }
 		.inspector(isPresented: $showsDetails) {
 			// For a bookmark, the comic it belongs to, opened on its page.
 			Group {
 				switch scope {
 				case .recents, .comics:
-					ComicDetailPane(book: selectedBook, onOpen: { onOpen($0, nil) })
+					if case .series(let stack) = shelf.items.first(where: { $0.id == selection }) {
+						SeriesDetailPane(stack: stack, onOpen: { open(stack) })
+					} else {
+						ComicDetailPane(book: selectedBook, onOpen: { onOpen($0, nil) })
+					}
 				case .bookmarks:
 					let mark = bookmarkSelection.flatMap { id in allBookmarks.first { $0.id == id } }
 					ComicDetailPane(book: mark?.book, onOpen: { onOpen($0, mark?.pageIndex) })
@@ -146,6 +160,48 @@ struct LibraryView: View {
 
 	// MARK: Filtering and sorting
 
+	/// What the grid shows: comics, or stacks of them when grouped by series.
+	private struct Shelf {
+		var items: [LibraryItem]
+		/// The series whose comics are shown, nil in the library itself.
+		var series: SeriesStack?
+		var isSeriesGone = false
+		var comicCount: Int { items.reduce(0) { $0 + $1.books.count } }
+	}
+
+	private func makeShelf() -> Shelf {
+		let visible = visibleBooks
+		// A search always lists single comics: it is looking for one, and a stack would hide the hit.
+		guard groupBySeries, scope == .comics, search.trimmingCharacters(in: .whitespaces).isEmpty else {
+			return Shelf(items: visible.map(LibraryItem.comic))
+		}
+		let (items, stacks) = SeriesGrouping.group(visible)
+		guard let openSeries else { return Shelf(items: items) }
+		guard let stack = stacks[openSeries] else { return Shelf(items: items, isSeriesGone: true) }
+		return Shelf(items: stack.books.map(LibraryItem.comic), series: stack)
+	}
+
+	private func open(_ item: LibraryItem) {
+		switch item {
+		case .comic(let book): onOpen(book, nil)
+		case .series(let stack): open(stack)
+		}
+	}
+
+	/// Opens a series on its first comic, whose id is the stack's too.
+	private func open(_ stack: SeriesStack) {
+		selection = stack.books[0].id
+		openSeries = stack.key
+		gridFocused = true
+	}
+
+	/// Back to the library, with the series that was open selected.
+	private func closeSeries(_ stack: SeriesStack) {
+		openSeries = nil
+		selection = stack.books[0].id
+		gridFocused = true
+	}
+
 	private var visibleBooks: [ComicBook] {
 		// Recents has one order of its own and no filter: what was opened, the latest first.
 		if scope == .recents {
@@ -182,40 +238,59 @@ struct LibraryView: View {
 	// MARK: Grid
 
 	@ViewBuilder
-	private func comics(_ visible: [ComicBook]) -> some View {
+	private func comics(_ shelf: Shelf) -> some View {
 		if books.isEmpty {
 			LibraryEmptyView()
 		} else {
-			if visible.isEmpty, scope == .recents, search.isEmpty {
+			if shelf.items.isEmpty, scope == .recents, search.isEmpty {
 				ContentUnavailableView("No Recent Comics", systemImage: "clock",
 									   description: Text("Comics you open show up here."))
-			} else if visible.isEmpty {
+			} else if shelf.items.isEmpty {
 				ContentUnavailableView.search(text: search)
 			} else {
-				grid(visible)
+				grid(shelf)
 			}
 		}
 	}
 
-	private func grid(_ visible: [ComicBook]) -> some View {
-		GeometryReader { geometry in
+	private func grid(_ shelf: Shelf) -> some View {
+		let items = shelf.items
+		return GeometryReader { geometry in
 			ScrollViewReader { proxy in
 				ScrollView {
 					LazyVGrid(columns: [GridItem(.adaptive(minimum: columnWidth), spacing: LibraryMetrics.spacing, alignment: .top)],
 							  spacing: LibraryMetrics.spacing) {
-						ForEach(visible) { book in
-							GridCell(book: book,
-									 width: columnWidth,
-									 isSelected: selection == book.id,
-									 download: model.downloads.ticket(for: book.id),
-									 onCancelDownload: { model.downloads.cancel(book.id) },
-									 onSelect: { select(book.id) },
-									 onOpen: { onOpen(book, nil) })
-								.id(book.id)
-								.contextMenu { menu(for: book) }
+						ForEach(items) { item in
+							Group {
+								switch item {
+								case .comic(let book):
+									GridCell(book: book,
+											 width: columnWidth,
+											 isSelected: selection == book.id,
+											 download: model.downloads.ticket(for: book.id),
+											 onCancelDownload: { model.downloads.cancel(book.id) },
+											 onSelect: { select(book.id) },
+											 onOpen: { onOpen(book, nil) })
+										.contextMenu { menu(for: book) }
+								case .series(let stack):
+									SeriesCell(stack: stack,
+											   width: columnWidth,
+											   isSelected: selection == item.id,
+											   onSelect: { select(item.id) },
+											   onOpen: { open(stack) })
+										.contextMenu { Button("Open") { open(stack) } }
+								}
+							}
+							.id(item.id)
 						}
 					}
 					.padding(LibraryMetrics.spacing)
+				}
+				// A series opens at its top; back in the library, the series is in view again.
+				.id(shelf.series?.key)
+				.onChange(of: shelf.series?.key) {
+					guard let selection else { return }
+					DispatchQueue.main.async { proxy.scrollTo(selection) }
 				}
 				.onChange(of: selection) { _, id in
 					guard let id else { return }
@@ -240,13 +315,23 @@ struct LibraryView: View {
 				gridFocused = true
 			}
 		}
-		.onKeyPress(.leftArrow) { move(-1, in: visible) }
-		.onKeyPress(.rightArrow) { move(1, in: visible) }
-		.onKeyPress(.upArrow) { move(-columns, in: visible) }
-		.onKeyPress(.downArrow) { move(columns, in: visible) }
+		.onKeyPress(.leftArrow) { move(-1, in: items) }
+		.onKeyPress(.rightArrow) { move(1, in: items) }
+		.onKeyPress(.upArrow) { move(-columns, in: items) }
+		.onKeyPress(.downArrow) { move(columns, in: items) }
 		.onKeyPress(.return) {
-			guard let book = selectedBook else { return .ignored }
-			onOpen(book, nil)
+			if let item = items.first(where: { $0.id == selection }) {
+				open(item)
+			} else if let book = selectedBook {
+				onOpen(book, nil)
+			} else {
+				return .ignored
+			}
+			return .handled
+		}
+		.onKeyPress(.escape) {
+			guard let series = shelf.series else { return .ignored }
+			closeSeries(series)
 			return .handled
 		}
 		.onKeyPress(.space) {
@@ -267,7 +352,7 @@ struct LibraryView: View {
 	}
 
 	/// Moves the selection by `offset` covers. Stops at the ends rather than wrapping.
-	private func move(_ offset: Int, in visible: [ComicBook]) -> KeyPress.Result {
+	private func move(_ offset: Int, in visible: [LibraryItem]) -> KeyPress.Result {
 		guard !visible.isEmpty else { return .ignored }
 		guard let current = selection, let index = visible.firstIndex(where: { $0.id == current }) else {
 			selection = visible.first?.id
@@ -280,7 +365,7 @@ struct LibraryView: View {
 
 	/// After a removal, land on the comic that took its place, the way a list does.
 	private func selectNeighbour(of removed: UUID) {
-		let visible = visibleBooks
+		let visible = makeShelf().items
 		guard let index = visible.firstIndex(where: { $0.id == removed }) else { return }
 		let remaining = visible.filter { $0.id != removed }
 		selection = remaining.isEmpty ? nil : remaining[min(index, remaining.count - 1)].id
@@ -315,7 +400,16 @@ struct LibraryView: View {
 	// MARK: Toolbar
 
 	@ToolbarContentBuilder
-	private var toolbar: some ToolbarContent {
+	private func toolbar(series: SeriesStack?) -> some ToolbarContent {
+		if let series {
+			ToolbarItem(placement: .navigation) {
+				Button { closeSeries(series) } label: {
+					Label("Library", systemImage: "chevron.backward")
+				}
+				.help("Back to the library")
+				.keyboardShortcut("[")
+			}
+		}
 		ToolbarItem(placement: .principal) {
 			Picker("Show", selection: $scope) {
 				Text("Recents").tag(LibraryScope.recents)
@@ -344,6 +438,8 @@ struct LibraryView: View {
 					}
 					.pickerStyle(.inline)
 					Toggle("Ascending", isOn: $ascending)
+					Divider()
+					Toggle("Group by Series", isOn: $groupBySeries)
 				} label: {
 					Label("Filter and Sort", systemImage: filter == .all
 						  ? "line.3.horizontal.decrease.circle"
@@ -399,6 +495,14 @@ struct GridCell: View {
 	}
 }
 
+extension ComicBook {
+	/// The cover's shape in the grid.
+	var gridAspect: CGFloat {
+		guard let aspect = coverAspect, aspect > 0.2, aspect < 3 else { return LibraryMetrics.defaultAspect }
+		return CGFloat(aspect)
+	}
+}
+
 struct CoverCell: View {
 	let book: ComicBook
 	let width: CGFloat
@@ -407,11 +511,6 @@ struct CoverCell: View {
 	/// Set while this comic is downloading: the cloud badge becomes a progress ring that stops it.
 	let download: DownloadManager.Ticket?
 	let onCancelDownload: () -> Void
-
-	private var aspect: CGFloat {
-		guard let aspect = book.coverAspect, aspect > 0.2, aspect < 3 else { return LibraryMetrics.defaultAspect }
-		return CGFloat(aspect)
-	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
@@ -431,7 +530,7 @@ struct CoverCell: View {
 					.clipShape(RoundedRectangle(cornerRadius: LibraryMetrics.coverRadius, style: .continuous))
 				badges
 			}
-			.frame(width: width, height: width / aspect)
+			.frame(width: width, height: width / book.gridAspect)
 			.overlay(
 				RoundedRectangle(cornerRadius: LibraryMetrics.coverRadius, style: .continuous)
 					.strokeBorder(Color.accentColor, lineWidth: isSelected ? 3 : 0)
