@@ -22,8 +22,8 @@
 # workflow writes, not from a local build, since two builds do not produce byte-identical zips.
 
 cask "paper-comic-reader" do
-  version "3.1.4"
-  sha256 "fbfa542efede97d89a87ad331c4791fb95134c542cc26813686fe85aecadcb41"
+  version "3.1.5"
+  sha256 "06f3a43a51ca1c0ed507decf590230dc9549c0b524aa7bebe290b4dce8fc3a4c"
 
   url "https://github.com/Wiredframe/paper-comic-reader-mac/releases/download/v#{version}/Paper-Comic-Reader-#{version}.zip"
   name "Paper Comic Reader"
